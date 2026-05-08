@@ -1,0 +1,11 @@
+.spinner {
+  border-radius: 50%;
+  border-style: solid;
+  border-color: var(--border) var(--border) var(--accent) var(--border);
+  animation: spin 0.7s linear infinite;
+}
+.spinner--sm { width: 16px; height: 16px; border-width: 2px; }
+.spinner--md { width: 28px; height: 28px; border-width: 3px; }
+.spinner--lg { width: 44px; height: 44px; border-width: 4px; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
