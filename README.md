@@ -1,32 +1,84 @@
-# Scrumish
+# The Scrummish
 
-Real-time agile planning tools — Planning Poker and Retrospective Boards.
+> Real-time agile planning tools for distributed teams — Planning Poker and Retrospective Boards.
+
+[![React](https://img.shields.io/badge/React-19-61dafb?logo=react)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript)](https://www.typescriptlang.org)
+[![Vite](https://img.shields.io/badge/Vite-6-646cff?logo=vite)](https://vitejs.dev)
+[![HeroUI](https://img.shields.io/badge/HeroUI-v3-000)](https://heroui.com)
+[![Firebase](https://img.shields.io/badge/Firebase-v10-ffca28?logo=firebase)](https://firebase.google.com)
+
+---
+
+## What is this?
+
+The Scrummish helps agile teams run faster, more focused ceremonies. No configuration, no account wall for participants — just create a session and share the link.
+
+- **Planning Poker** — real-time story pointing with simultaneous reveal to eliminate anchoring bias
+- **Retrospective Board** — 4-column retro with sticky notes, reactions, drag-and-drop, and inline editing
+- **Real-time sync** — powered by Firebase; every vote, note, and reaction appears instantly for all participants
+
+---
 
 ## Tech Stack
 
-- React 18 + TypeScript + Vite 5
-- Firebase v10 (Auth, Realtime Database, Firestore)
-- Framer Motion for animations
-- Zustand for auth state
-- React Router v6
+| Layer | Tech |
+|-------|------|
+| UI Framework | React 19 + TypeScript |
+| Component Library | HeroUI v3 |
+| Styling | Tailwind CSS v4 |
+| Build Tool | Vite 6 |
+| Backend / Auth | Firebase v10 (Auth, Realtime Database, Firestore) |
+| Animations | Framer Motion |
+| State | Zustand |
+| Routing | React Router v6 |
 
-## Setup
+---
+
+## Features
+
+### Planning Poker (`/session/:id`)
+- Real-time participant cards (face-down by default)
+- Fibonacci / Semi-Fibonacci / Sequence / Sequence-Multiple decks
+- Simultaneous card reveal with 3D flip animation
+- Stats after reveal: average, min, max
+- Count-up timer with start / pause / reset
+- Story list with click-to-set and mark-as-groomed
+- Notes per story
+- Export stories to CSV
+
+### Retrospective Board (`/retro/:id`)
+- 4 columns: What Went Well · What Have You Learned · What To Improve · Action Items
+- Add, inline-edit, and delete sticky notes
+- 👍 👎 😕 reaction counts
+- Drag notes between columns
+- Editable retro session name
+
+### App-wide
+- Dark / Light mode toggle (persisted)
+- Accent colour picker: Teal · Blue · Purple · Coral
+- Settings page: pointing scale defaults, compact board toggle
+- Fully keyboard-accessible HeroUI components
+
+---
+
+## Getting Started
 
 ### 1. Firebase Project
 
 1. Go to [Firebase Console](https://console.firebase.google.com) and create a project.
-2. Enable **Google** as a sign-in provider under Authentication → Sign-in method.
-3. Create a **Realtime Database** (start in test mode or configure rules).
-4. Create a **Firestore Database** (start in test mode or configure rules).
-5. Register a Web app and copy the config.
+2. Enable **Google** sign-in under Authentication → Sign-in method.
+3. Create a **Realtime Database** (start in test mode).
+4. Create a **Firestore Database** (start in test mode).
+5. Register a Web app and copy the config values.
 
 ### 2. Environment Variables
-
-Copy `.env.example` to `.env` and fill in your Firebase values:
 
 ```bash
 cp .env.example .env
 ```
+
+Fill in your Firebase values:
 
 ```
 VITE_FIREBASE_API_KEY=...
@@ -37,9 +89,20 @@ VITE_FIREBASE_STORAGE_BUCKET=...
 VITE_FIREBASE_MESSAGING_SENDER_ID=...
 ```
 
-### 3. Firebase Security Rules
+### 3. Install & Run
 
-**Realtime Database** (basic rules):
+```bash
+npm install
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173).
+
+---
+
+## Firebase Security Rules
+
+**Realtime Database:**
 ```json
 {
   "rules": {
@@ -59,7 +122,7 @@ VITE_FIREBASE_MESSAGING_SENDER_ID=...
 }
 ```
 
-**Firestore** (basic rules):
+**Firestore:**
 ```
 rules_version = '2';
 service cloud.firestore {
@@ -74,14 +137,7 @@ service cloud.firestore {
 }
 ```
 
-### 4. Install & Run
-
-```bash
-npm install
-npm run dev
-```
-
-Open [http://localhost:5173](http://localhost:5173).
+---
 
 ## Routes
 
@@ -89,27 +145,11 @@ Open [http://localhost:5173](http://localhost:5173).
 |------|-------------|
 | `/` | Landing page (public) |
 | `/dashboard` | Create & manage sessions (requires auth) |
-| `/session/:id` | Planning Poker session (any signed-in user) |
-| `/retro/:id` | Retrospective board (any signed-in user) |
+| `/session/:id` | Planning Poker session |
+| `/retro/:id` | Retrospective board |
+| `/settings` | User preferences |
 
-## Features
-
-### Planning Poker (`/session/:id`)
-- Real-time participant cards (face-down by default)
-- Pick a card from Fibonacci / Semi-Fibonacci / Sequence / Sequence-Multiple decks
-- Reveal all cards simultaneously with a 3D flip animation
-- Stats: average, min, max after reveal
-- Count-up timer with start/pause/reset
-- Pre-loaded story list — click to set current story, mark as groomed
-- Notes per story
-- Export stories to CSV
-
-### Retrospective Board (`/retro/:id`)
-- 4 columns: What Went Well, What Have You Learned, What To Improve, Action Items
-- Add, edit (double-click), delete sticky notes
-- 👍 👎 😕 reaction counts (click to increment)
-- Drag notes between columns
-- Editable retro name in the header
+---
 
 ## Build
 
@@ -117,3 +157,11 @@ Open [http://localhost:5173](http://localhost:5173).
 npm run build
 npm run preview
 ```
+
+---
+
+## About
+
+Built by [Prashanth Naika](https://github.com/pnaika) — a software engineer passionate about making agile ceremonies more effective for distributed teams.
+
+Originally started in 2018 with Angular + Firebase. Rebuilt in 2025 with React 19, HeroUI v3, and Tailwind CSS v4.

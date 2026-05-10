@@ -15,12 +15,19 @@ export function useRetroSession(retroId: string) {
   useEffect(() => {
     if (!retroId) return
     const ref = doc(firestore, 'retro', retroId)
-    const unsub = onSnapshot(ref, (snap) => {
-      if (snap.exists()) {
-        setSession(snap.data() as RetroSessionDoc)
+    const unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (snap.exists()) {
+          setSession(snap.data() as RetroSessionDoc)
+        }
+        setLoading(false)
+      },
+      (error) => {
+        console.error('[useRetroSession] snapshot error:', error)
+        setLoading(false)
       }
-      setLoading(false)
-    })
+    )
     return unsub
   }, [retroId])
 

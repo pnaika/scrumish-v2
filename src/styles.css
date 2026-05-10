@@ -1,111 +1,312 @@
-/* ─── Design Tokens ──────────────────────────────────────────────────────────── */
+/* ─── Tailwind v4 + HeroUI ───────────────────────────────────────────────────── */
+/* Layer order: app-theme last = highest priority among named layers.
+   Note: --accent is owned by settingsStore.ts (inline style on <html>).
+   These :root rules are the CSS-only fallback for SSR / no-JS environments. */
+@layer theme, base, components, utilities, app-theme;
 
+@import "tailwindcss";
+@import "@heroui/styles";
+
+/* ─── Design tokens ──────────────────────────────────────────────────────────────
+   Unlayered :root rules beat any @layer rule (CSS Cascade spec §6.4).
+   settingsStore.ts applies --accent as an inline style on <html> at runtime,
+   which always wins. These are the static fallback defaults.               */
 :root {
-  --bg: #0e0e0b;
-  --bg-elev: #141410;
-  --bg-elev-2: #1c1c18;
-  --border: #2a2a24;
-  --border-soft: #1f1f1a;
-  --text: #e8e6d9;
-  --text-dim: #8a8878;
-  --text-faint: #4a4a3e;
-  --accent: #c9a84c;
-  --accent-soft: rgba(201, 168, 76, 0.12);
-  --success: #21ba98;
-  --danger: #e05555;
-  --danger-soft: rgba(224, 85, 85, 0.12);
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --font-display: 'Fraunces', Georgia, serif;
-  --font-body: 'Inter', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Courier New', monospace;
-  --transition-base: 150ms ease;
+  --accent: oklch(0.72 0.14 168);          /* teal — default accent */
+  --accent-foreground: oklch(1 0 0);
+
+  /* Font vars — Al Bayan is a Mac system font; Gill Sans/Trebuchet as cross-platform fallbacks */
+  --font-body: 'Source Sans Pro', Roboto, 'Helvetica Neue', sans-serif;
+  --font-teko: 'Teko', Roboto, sans-serif;
+  --font-buttons: 'Al Bayan', 'Gill Sans', 'Trebuchet MS', Roboto, 'Helvetica Neue', sans-serif;
+
+  /* Layout */
+  --nav-height: 56px;
+
+  /* Toolbar is intentionally always black */
+  --toolbar-bg: #000000;
+  --toolbar-fg: #ffffff;
+}
+
+/* Dark mode accent — slightly dimmed for readability on dark surfaces */
+html.dark {
+  --accent: oklch(0.68 0.14 168);
 }
 
 /* ─── Reset ──────────────────────────────────────────────────────────────────── */
-
-*,
-*::before,
-*::after {
+*, *::before, *::after {
   box-sizing: border-box;
+  margin: 0;
+  padding: 0;
 }
 
 html {
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
+  overflow: auto;
 }
 
 body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
   font-family: var(--font-body);
-  font-size: 0.9375rem;
-  line-height: 1.6;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 16px;
+  line-height: 1.5;
   min-height: 100vh;
+  overscroll-behavior: none;
+  transition: background 0.2s, color 0.2s;
 }
 
 #root {
   min-height: 100vh;
 }
 
-/* ─── Typography ──────────────────────────────────────────────────────────────── */
-
 h1, h2, h3, h4, h5, h6 {
   margin: 0;
   line-height: 1.2;
 }
 
-p {
-  margin: 0;
-}
+p { margin: 0; }
 
 a {
-  color: var(--accent);
+  color: var(--muted);
   text-decoration: none;
 }
-a:hover {
-  text-decoration: underline;
-}
-
-em {
-  font-style: italic;
-}
-
-code {
-  font-family: var(--font-mono);
-}
-
-/* ─── Scrollbar ────────────────────────────────────────────────────────────────── */
-
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 100px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--text-faint);
-}
-
-/* ─── Focus ring ─────────────────────────────────────────────────────────────── */
-
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-/* ─── Selection ──────────────────────────────────────────────────────────────── */
+a:hover { color: var(--accent); }
 
 ::selection {
-  background: var(--accent-soft);
-  color: var(--text);
+  background: var(--foreground);
+  color: var(--background);
+}
+
+/* ─── Scrollbar ──────────────────────────────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 0;
+  cursor: pointer;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(to bottom, var(--accent), var(--foreground));
+  border-radius: 30px;
+  box-shadow: inset 2px 2px 2px rgba(255,255,255,.25), inset -2px -2px 2px rgba(0,0,0,.25);
+}
+
+::-webkit-scrollbar-thumb:window-inactive {
+  width: 3px;
+  background: color-mix(in oklab, var(--accent) 74%, transparent);
+}
+
+::-webkit-scrollbar-track {
+  box-shadow: inset 0 0 6px rgba(0,0,0,0.1);
+  border-radius: 10px;
+}
+
+/* ─── Toolbar / Nav ──────────────────────────────────────────────────────────── */
+.toolbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  height: var(--nav-height);
+  background: var(--toolbar-bg);
+  color: var(--toolbar-fg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  z-index: 1000;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.4);
+  box-sizing: border-box;
+}
+
+.toolbar-logo {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  transition: background 0.15s;
+  border: none;
+  background: transparent;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.toolbar-logo:hover {
+  background: rgba(255,255,255,0.1);
+}
+.toolbar-logo-img {
+  height: 36px;
+  width: auto;
+  display: block;
+}
+
+/* Centre nav links — homepage only when logged out */
+.toolbar-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+@media (max-width: 700px) {
+  .toolbar-nav-links { display: none; }
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.toolbar-user {
+  font-size: 0.85rem;
+  color: rgba(255,255,255,0.85);
+}
+
+.toolbar-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.3);
+}
+
+/* ─── Toolbar buttons (always dark bg — never use theme-aware HeroUI variants here) */
+.toolbar-btn {
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: rgba(255,255,255,0.8);
+  font-family: var(--font-buttons);
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.toolbar-btn:hover {
+  background: rgba(255,255,255,0.1);
+  color: #fff;
+}
+.toolbar-btn--outline {
+  border: 1px solid rgba(255,255,255,0.35);
+}
+.toolbar-btn--outline:hover {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(255,255,255,0.6);
+  color: #fff;
+}
+.toolbar-btn--icon {
+  padding: 5px 8px;
+  font-size: 1rem;
+}
+
+/* User identity cluster: avatar + name + sign-out — visually separated on the right */
+.toolbar-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255,255,255,0.15);
+  margin-left: 4px;
+}
+
+/* ─── HeroUI shape overrides ─────────────────────────────────────────────────
+   HeroUI's component CSS is imported into @layer components.
+   We use both unlayered class rules AND the data-slot attribute (specificity
+   0-1-0) to reliably override the default rounded-3xl pill shapes.           */
+
+/* Buttons: replace rounded-3xl with a sharper radius */
+.button,
+[data-slot="button"] {
+  border-radius: 6px !important;
+}
+
+/* Inputs: replace the pill/large radius with something tighter */
+.input,
+[data-slot="input"] {
+  border-radius: 6px !important;
+}
+
+/* Cards: replace rounded-3xl */
+.card,
+[data-slot="card"] {
+  border-radius: 8px !important;
+}
+
+/* Tabs: replace the big pill list container */
+.tabs__list,
+[data-slot="tabs-list"] {
+  border-radius: 6px !important;
+}
+.tabs__tab,
+[data-slot="tab"] {
+  border-radius: 4px !important;
+}
+.tabs__indicator,
+[data-slot="indicator"] {
+  border-radius: 4px !important;
+}
+
+/* ─── HeroUI padding/height restoration ──────────────────────────────────────
+   The universal reset above (padding: 0) zeroes out all the Tailwind @apply
+   px-N / h-N values that HeroUI sets on button and input elements.
+   These rules restore the correct internal spacing.                           */
+
+/* Buttons — restore horizontal padding for each size */
+.button,
+[data-slot="button"] {
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  padding-left: 1rem !important;       /* md default: px-4 */
+  padding-right: 1rem !important;
+  height: 2.5rem !important;           /* md default: h-10 = 40px */
+  min-width: fit-content !important;
+}
+.button--sm,
+[data-slot="button"].button--sm {
+  padding-left: 0.75rem !important;    /* sm: px-3 */
+  padding-right: 0.75rem !important;
+  height: 2rem !important;             /* sm: h-8 = 32px */
+}
+.button--lg,
+[data-slot="button"].button--lg {
+  padding-left: 1.5rem !important;     /* lg: px-6 */
+  padding-right: 1.5rem !important;
+  height: 2.75rem !important;          /* lg: h-11 = 44px */
+}
+
+/* Icon-only buttons: don't force horizontal padding — let HeroUI control width */
+.button--icon-only,
+[data-slot="button"].button--icon-only {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+/* Inputs — restore height and horizontal padding */
+.input,
+[data-slot="input"] {
+  height: 2.5rem !important;           /* h-10 = 40px, matches md button */
+  padding-left: 0.75rem !important;
+  padding-right: 0.75rem !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+/* ─── Page content (below toolbar) ──────────────────────────────────────────── */
+.page-content {
+  padding-top: var(--nav-height);
+  min-height: 100vh;
+  background: var(--background);
+  transition: background 0.2s;
 }

@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
 import {
   ref as dbRef,
   onValue,
@@ -8,10 +7,9 @@ import {
   remove,
 } from 'firebase/database'
 import { doc, setDoc, deleteDoc } from 'firebase/firestore'
+import { Button, Input, Card, Spinner } from '@heroui/react'
 import { db, firestore } from '../../lib/firebase'
 import { useAuthStore } from '../../store/authStore'
-import { Button } from '../ui/Button'
-import { Modal } from '../ui/Modal'
 import { useToast } from '../ui/Toast'
 import {
   generateId,
@@ -21,31 +19,45 @@ import {
 import type {
   SessionMeta,
   RetroMeta,
-  CreatePokerForm,
-  CreateRetroForm,
   PointingType,
   StoryDetail,
 } from '../../types'
 import { createPokerSessionDoc } from '../../hooks/usePokerSession'
 import './Dashboard.css'
 
-type Tab = 'poker' | 'retro'
+type TabId = 'poker' | 'retro'
 
 export const Dashboard: React.FC = () => {
   const user = useAuthStore((s) => s.user)
-  const signOut = useAuthStore((s) => s.signOut)
   const navigate = useNavigate()
   const { toast } = useToast()
 
-  const [tab, setTab] = useState<Tab>('poker')
   const [pokerSessions, setPokerSessions] = useState<SessionMeta[]>([])
   const [retroSessions, setRetroSessions] = useState<RetroMeta[]>([])
 
-  const [showPokerModal, setShowPokerModal] = useState(false)
-  const [showRetroModal, setShowRetroModal] = useState(false)
-  const [showLinkModal, setShowLinkModal] = useState(false)
-  const [newLink, setNewLink] = useState('')
-  const [newLinkLabel, setNewLinkLabel] = useState('')
+  // Active tab
+  const [activeTab, setActiveTab] = useState<TabId>('poker')
+
+  // Paste-link navigation
+  const [pastedLink, setPastedLink] = useState('')
+
+  // Poker form state
+  const [pokerForm, setPokerForm] = useState({
+    sessionName: '',
+    teamVelocity: 0,
+    pointingType: 'fibonacci' as PointingType,
+    totalCards: 8,
+  })
+  const [storyInput, setStoryInput] = useState('')
+  const [stories, setStories] = useState<string[]>([])
+  const [storiesPanelOpen, setStoriesPanelOpen] = useState(false)
+  const [pokerLoading, setPokerLoading] = useState(false)
+  const [createdPokerLink, setCreatedPokerLink] = useState<string | null>(null)
+
+  // Retro form state
+  const [retroName, setRetroName] = useState('')
+  const [retroLoading, setRetroLoading] = useState(false)
+  const [createdRetroLink, setCreatedRetroLink] = useState<string | null>(null)
 
   // Subscribe to poker sessions
   useEffect(() => {
@@ -54,7 +66,7 @@ export const Dashboard: React.FC = () => {
     const unsub = onValue(r, (snap) => {
       if (snap.exists()) {
         const data = snap.val() as Record<string, SessionMeta>
-        setPokerSessions(Object.values(data).sort((a, b) => b.createdOn - a.createdOn))
+        setPokerSessions(Object.values(data).sort((a, b) => Number(b.createdOn ?? 0) - Number(a.createdOn ?? 0)))
       } else {
         setPokerSessions([])
       }
@@ -69,7 +81,7 @@ export const Dashboard: React.FC = () => {
     const unsub = onValue(r, (snap) => {
       if (snap.exists()) {
         const data = snap.val() as Record<string, RetroMeta>
-        setRetroSessions(Object.values(data).sort((a, b) => b.createdOn - a.createdOn))
+        setRetroSessions(Object.values(data).sort((a, b) => Number(b.createdOn ?? 0) - Number(a.createdOn ?? 0)))
       } else {
         setRetroSessions([])
       }
@@ -77,64 +89,79 @@ export const Dashboard: React.FC = () => {
     return unsub
   }, [user])
 
-  const handleCreatePoker = async (form: CreatePokerForm) => {
+  const navigateToPasted = () => {
+    const link = pastedLink.trim()
+    if (!link) return
+    try {
+      const url = new URL(link)
+      navigate(url.pathname)
+    } catch {
+      toast('Invalid link.', 'error')
+    }
+  }
+
+  const handleCreatePoker = async (e: React.FormEvent) => {
+    e.preventDefault()
     if (!user) return
+    if (!pokerForm.sessionName.trim()) return
     if (pokerSessions.length >= 2) {
       toast('You can only have 2 story pointing sessions. Delete one first.', 'error')
       return
     }
+    setPokerLoading(true)
     const id = generateId()
     const link = `${window.location.origin}/session/${id}`
     const meta: SessionMeta = {
       id,
-      sessionName: form.sessionName,
-      pointingType: form.pointingType,
-      teamVelocity: form.teamVelocity,
-      totalCards: form.totalCards,
+      sessionName: pokerForm.sessionName.trim(),
+      pointingType: pokerForm.pointingType,
+      teamVelocity: pokerForm.teamVelocity,
+      totalCards: pokerForm.totalCards,
       createdBy: user.displayName ?? user.email ?? 'Anonymous',
       createdOn: Date.now(),
       sessionLink: link,
     }
-    // Parse pre-added stories
-    const storyDetails: StoryDetail[] = form.stories
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((s) => ({
-        id: generateId(),
-        storyName: s,
-        storyGroomed: false,
-        note: '',
-      }))
-
-    await set(dbRef(db, `sessions/${user.uid}/${id}`), meta)
-    await setDoc(doc(firestore, 'sessions', id), createPokerSessionDoc('', storyDetails))
-
-    setShowPokerModal(false)
-    setNewLink(link)
-    setNewLinkLabel(form.sessionName)
-    setShowLinkModal(true)
-    toast('Session created!', 'success')
+    const storyDetails: StoryDetail[] = stories.map((s) => ({
+      id: generateId(),
+      storyName: s,
+      storyGroomed: false,
+      note: '',
+    }))
+    try {
+      await set(dbRef(db, `sessions/${user.uid}/${id}`), meta)
+      await setDoc(doc(firestore, 'sessions', id), createPokerSessionDoc('', storyDetails))
+      setCreatedPokerLink(link)
+      toast('Session created!', 'success')
+    } catch (err) {
+      console.error('[handleCreatePoker] error:', err)
+      const msg = err instanceof Error ? err.message : String(err)
+      toast(`Error: ${msg.slice(0, 80)}`, 'error')
+    } finally {
+      setPokerLoading(false)
+    }
   }
 
-  const handleCreateRetro = async (form: CreateRetroForm) => {
+  const handleCreateRetro = async (e: React.FormEvent) => {
+    e.preventDefault()
     if (!user) return
+    if (!retroName.trim()) return
     if (retroSessions.length >= 2) {
       toast('You can only have 2 retrospective sessions. Delete one first.', 'error')
       return
     }
+    setRetroLoading(true)
     const id = generateId()
     const link = `${window.location.origin}/retro/${id}`
     const meta: RetroMeta = {
       id,
-      sessionName: form.sessionName,
+      sessionName: retroName.trim(),
       createdBy: user.displayName ?? user.email ?? 'Anonymous',
       createdOn: Date.now(),
       sessionLink: link,
     }
     const retroDoc = {
       sharedItems: {
-        retroName: form.sessionName,
+        retroName: retroName.trim(),
         columnSettings: {
           aaa1whatWentWell: { color: '#21ba98' },
           aaa2whatHaveYouLearned: { color: '#c9a84c' },
@@ -147,14 +174,18 @@ export const Dashboard: React.FC = () => {
       aaa3whatToImprove: [],
       zzz4actionItems: [],
     }
-    await set(dbRef(db, `retroSessionByUser/${user.uid}/${id}`), meta)
-    await setDoc(doc(firestore, 'retro', id), retroDoc)
-
-    setShowRetroModal(false)
-    setNewLink(link)
-    setNewLinkLabel(form.sessionName)
-    setShowLinkModal(true)
-    toast('Retro session created!', 'success')
+    try {
+      await set(dbRef(db, `retroSessionByUser/${user.uid}/${id}`), meta)
+      await setDoc(doc(firestore, 'retro', id), retroDoc)
+      setCreatedRetroLink(link)
+      toast('Retro session created!', 'success')
+    } catch (err) {
+      console.error('[handleCreateRetro] error:', err)
+      const msg = err instanceof Error ? err.message : String(err)
+      toast(`Error: ${msg.slice(0, 80)}`, 'error')
+    } finally {
+      setRetroLoading(false)
+    }
   }
 
   const deletePokerSession = async (s: SessionMeta) => {
@@ -162,6 +193,7 @@ export const Dashboard: React.FC = () => {
     if (!confirm(`Delete "${s.sessionName}"? This cannot be undone.`)) return
     await remove(dbRef(db, `sessions/${user.uid}/${s.id}`))
     await deleteDoc(doc(firestore, 'sessions', s.id))
+    if (createdPokerLink?.includes(s.id)) setCreatedPokerLink(null)
     toast('Session deleted.', 'info')
   }
 
@@ -170,6 +202,7 @@ export const Dashboard: React.FC = () => {
     if (!confirm(`Delete "${s.sessionName}"? This cannot be undone.`)) return
     await remove(dbRef(db, `retroSessionByUser/${user.uid}/${s.id}`))
     await deleteDoc(doc(firestore, 'retro', s.id))
+    if (createdRetroLink?.includes(s.id)) setCreatedRetroLink(null)
     toast('Retro session deleted.', 'info')
   }
 
@@ -178,330 +211,332 @@ export const Dashboard: React.FC = () => {
     toast('Link copied!', 'success')
   }
 
+  const addStory = () => {
+    if (!storyInput.trim()) return
+    setStories((prev) => [...prev, storyInput.trim()])
+    setStoryInput('')
+  }
+
+  const removeStory = (i: number) => {
+    setStories((prev) => prev.filter((_, idx) => idx !== i))
+  }
+
+  // Poker form JSX
+  const pokerForm_JSX = (
+    <form className="create-session-form" onSubmit={handleCreatePoker}>
+      <h3>Create Story Pointing Session</h3>
+
+      <div className="form-field-mat">
+        <label>SESSION NAME</label>
+        <Input
+          maxLength={30}
+          value={pokerForm.sessionName}
+          onChange={(e) => setPokerForm((f) => ({ ...f, sessionName: e.target.value }))}
+          placeholder="Sprint 42 Planning"
+
+        />
+        <span className="form-hint">{pokerForm.sessionName.length}/30</span>
+      </div>
+
+      <div className="form-field-mat">
+        <label>TEAM VELOCITY</label>
+        <Input
+          type="number"
+          min={0}
+          value={pokerForm.teamVelocity || ''}
+          onChange={(e) => setPokerForm((f) => ({ ...f, teamVelocity: Number(e.target.value) }))}
+          placeholder="0"
+
+        />
+      </div>
+
+      <div className="form-field-mat">
+        <label>POINTING TYPE</label>
+        <select
+          className="dashboard-select"
+          value={pokerForm.pointingType}
+          onChange={(e) => setPokerForm((f) => ({ ...f, pointingType: e.target.value as PointingType }))}
+        >
+          <option value="fibonacci">Fibonacci</option>
+          <option value="semi-fibonacci">Semi-Fibonacci</option>
+          <option value="sequence">Sequence</option>
+          <option value="sequence-multiple">Sequence-Multiple</option>
+        </select>
+      </div>
+
+      <div className="form-field-mat">
+        <label>TOTAL NUMBER OF CARDS</label>
+        <Input
+          type="number"
+          min={2}
+          max={12}
+          value={pokerForm.totalCards}
+          onChange={(e) => setPokerForm((f) => ({ ...f, totalCards: Number(e.target.value) }))}
+
+        />
+      </div>
+
+      {/* Add User Stories expansion panel */}
+      <div className="stories-panel">
+        <div
+          className="stories-panel-header"
+          onClick={() => setStoriesPanelOpen((o) => !o)}
+        >
+          <span>ADD USER STORIES</span>
+          <span>{storiesPanelOpen ? '▲' : '▼'}</span>
+        </div>
+        {storiesPanelOpen && (
+          <div className="stories-panel-body">
+            <div className="stories-panel-input-row">
+              <Input
+                value={storyInput}
+                onChange={(e) => setStoryInput(e.target.value)}
+                placeholder="User story name…"
+                onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addStory())}
+              />
+              <Button type="button" variant="ghost" size="sm" onPress={addStory} aria-label="Add story">＋</Button>
+            </div>
+            {stories.map((s, i) => (
+              <div key={i} className="story-list-item">
+                <span>{s}</span>
+                <Button type="button" color="danger" variant="flat" size="sm" onClick={() => removeStory(i)}>✕</Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="create-session-btn-row">
+        <Button
+          type="submit"
+          color="primary"
+          isDisabled={!pokerForm.sessionName.trim() || pokerLoading}
+        >
+          {pokerLoading ? <Spinner size="sm" color="current" /> : 'CREATE SESSION'}
+        </Button>
+        {createdPokerLink && (
+          <Button
+            type="button"
+            variant="bordered"
+            onClick={() => {
+              const url = new URL(createdPokerLink)
+              navigate(url.pathname)
+            }}
+          >
+            GO
+          </Button>
+        )}
+      </div>
+
+      {createdPokerLink && (
+        <div className="share-link-row">
+          <Input
+            readOnly
+            value={createdPokerLink}
+            className="share-link-input"
+          />
+          <Button
+            type="button"
+            color="primary"
+            size="sm"
+            className="rounded-l-none"
+            onClick={() => handleCopy(createdPokerLink)}
+          >
+            COPY
+          </Button>
+        </div>
+      )}
+    </form>
+  )
+
+  // Retro form JSX
+  const retroForm_JSX = (
+    <form className="create-session-form" onSubmit={handleCreateRetro}>
+      <h3>Create Retrospective</h3>
+
+      <div className="form-field-mat">
+        <label>SESSION NAME</label>
+        <Input
+          maxLength={250}
+          value={retroName}
+          onChange={(e) => setRetroName(e.target.value)}
+          placeholder="Q2 Sprint 10 Retrospective"
+
+        />
+        <span className="form-hint">{retroName.length}/250</span>
+      </div>
+
+      <div className="create-session-btn-row">
+        <Button
+          type="submit"
+          color="primary"
+          isDisabled={!retroName.trim() || retroLoading}
+        >
+          {retroLoading ? <Spinner size="sm" color="current" /> : 'CREATE SESSION'}
+        </Button>
+        {createdRetroLink && (
+          <Button
+            type="button"
+            variant="bordered"
+            onClick={() => {
+              const url = new URL(createdRetroLink)
+              navigate(url.pathname)
+            }}
+          >
+            GO
+          </Button>
+        )}
+      </div>
+
+      {createdRetroLink && (
+        <div className="share-link-row">
+          <Input
+            readOnly
+            value={createdRetroLink}
+            className="share-link-input"
+          />
+          <Button
+            type="button"
+            color="primary"
+            size="sm"
+            className="rounded-l-none"
+            onClick={() => handleCopy(createdRetroLink)}
+          >
+            COPY
+          </Button>
+        </div>
+      )}
+    </form>
+  )
+
   return (
     <div className="dashboard">
-      <header className="dashboard-header">
-        <span className="dashboard-brand"><em>Scrumish</em></span>
-        <div className="dashboard-header__right">
-          {user?.photoURL && (
-            <img src={user.photoURL} alt={user.displayName ?? ''} className="dashboard-avatar" />
-          )}
-          <span className="dashboard-username">{user?.displayName ?? user?.email}</span>
-          <Button variant="ghost" size="sm" onClick={signOut}>Sign out</Button>
-        </div>
-      </header>
+      {/* Paste link input */}
+      <div className="input-paste">
+        <Input
+          placeholder="HAVE A LINK? PASTE IT HERE"
+          value={pastedLink}
+          onChange={(e) => setPastedLink(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && navigateToPasted()}
+        />
+        <Button color="primary" size="sm" onPress={navigateToPasted}>GO</Button>
+      </div>
 
-      <main className="dashboard-main">
-        <div className="dashboard-tabs">
+      {/* Custom tab bar */}
+      <div className="tab-toggle-wrapper">
+        <div className="dash-tabs" role="tablist">
           <button
-            className={`dashboard-tab ${tab === 'poker' ? 'dashboard-tab--active' : ''}`}
-            onClick={() => setTab('poker')}
+            role="tab"
+            className={`dash-tab ${activeTab === 'poker' ? 'dash-tab--active' : ''}`}
+            onClick={() => setActiveTab('poker')}
+            aria-selected={activeTab === 'poker'}
           >
-            🃏 Story Pointing
+            STORY POINTING
           </button>
           <button
-            className={`dashboard-tab ${tab === 'retro' ? 'dashboard-tab--active' : ''}`}
-            onClick={() => setTab('retro')}
+            role="tab"
+            className={`dash-tab ${activeTab === 'retro' ? 'dash-tab--active' : ''}`}
+            onClick={() => setActiveTab('retro')}
+            aria-selected={activeTab === 'retro'}
           >
-            📋 Retrospective
+            RETROSPECTIVE
+            <span className="beta-badge">beta</span>
           </button>
         </div>
 
-        <AnimatePresence mode="wait">
-          {tab === 'poker' && (
-            <motion.div
-              key="poker"
-              initial={{ opacity: 0, x: -10 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 10 }}
-              transition={{ duration: 0.15 }}
-            >
-              <div className="section-header">
-                <h2 className="section-title">Story Pointing Sessions</h2>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setShowPokerModal(true)}
-                  disabled={pokerSessions.length >= 2}
-                >
-                  + New Session
-                </Button>
-              </div>
+        {/* Poker panel */}
+        {activeTab === 'poker' && (
+          <div className="dashboard-container" style={{ marginTop: '24px' }}>
+            {pokerForm_JSX}
+
+            <div className="session-container">
+              <h3>Story Pointing Sessions</h3>
+
               {pokerSessions.length >= 2 && (
                 <p className="limit-note">Max 2 sessions reached. Delete one to create another.</p>
               )}
-              {pokerSessions.length === 0 ? (
-                <EmptyState message="No sessions yet. Create your first one." />
-              ) : (
-                <div className="session-list">
-                  {pokerSessions.map((s) => (
-                    <SessionCard
-                      key={s.id}
-                      name={s.sessionName}
-                      date={s.createdOn}
-                      tag={s.pointingType}
-                      onGo={() => navigate(`/session/${s.id}`)}
-                      onCopy={() => handleCopy(s.sessionLink)}
-                      onDelete={() => deletePokerSession(s)}
-                    />
-                  ))}
-                </div>
-              )}
-            </motion.div>
-          )}
 
-          {tab === 'retro' && (
-            <motion.div
-              key="retro"
-              initial={{ opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -10 }}
-              transition={{ duration: 0.15 }}
-            >
-              <div className="section-header">
-                <h2 className="section-title">Retrospective Sessions</h2>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setShowRetroModal(true)}
-                  disabled={retroSessions.length >= 2}
-                >
-                  + New Retro
-                </Button>
-              </div>
+              {pokerSessions.length === 0 && (
+                <div className="empty-state">No sessions yet. Create your first one.</div>
+              )}
+
+              {pokerSessions.map((s) => (
+                <Card key={s.id} className="session-card">
+                  <div className="session-card__info">
+                    <span className="session-card__name">{s.sessionName}</span>
+                    <span className="session-card__meta">
+                      {s.pointingType && (
+                        <span className="session-card__tag">{s.pointingType}</span>
+                      )}
+                      {formatDate(s.createdOn)}
+                    </span>
+                  </div>
+                  <Input
+                    readOnly
+                    value={s.sessionLink}
+                    className="session-card__link-input"
+                  />
+                  <div className="session-card__actions">
+                    <Button variant="ghost" size="sm" onClick={() => navigate(`/session/${s.id}`)}>
+                      GO →
+                    </Button>
+                    <Button color="primary" size="sm" onClick={() => handleCopy(s.sessionLink)}>
+                      COPY
+                    </Button>
+                    <Button color="danger" variant="flat" size="sm" onClick={() => deletePokerSession(s)}>
+                      DELETE
+                    </Button>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Retro panel */}
+        {activeTab === 'retro' && (
+          <div className="dashboard-container" style={{ marginTop: '24px' }}>
+            {retroForm_JSX}
+
+            <div className="session-container">
+              <h3>Retrospective Sessions</h3>
+
               {retroSessions.length >= 2 && (
                 <p className="limit-note">Max 2 sessions reached. Delete one to create another.</p>
               )}
-              {retroSessions.length === 0 ? (
-                <EmptyState message="No retro sessions yet. Create your first one." />
-              ) : (
-                <div className="session-list">
-                  {retroSessions.map((s) => (
-                    <SessionCard
-                      key={s.id}
-                      name={s.sessionName}
-                      date={s.createdOn}
-                      onGo={() => navigate(`/retro/${s.id}`)}
-                      onCopy={() => handleCopy(s.sessionLink)}
-                      onDelete={() => deleteRetroSession(s)}
-                    />
-                  ))}
-                </div>
+
+              {retroSessions.length === 0 && (
+                <div className="empty-state">No retro sessions yet. Create your first one.</div>
               )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </main>
 
-      {/* Create Poker Session Modal */}
-      <Modal
-        open={showPokerModal}
-        onClose={() => setShowPokerModal(false)}
-        title="New Story Pointing Session"
-      >
-        <CreatePokerForm
-          onSubmit={handleCreatePoker}
-          onCancel={() => setShowPokerModal(false)}
-        />
-      </Modal>
-
-      {/* Create Retro Modal */}
-      <Modal
-        open={showRetroModal}
-        onClose={() => setShowRetroModal(false)}
-        title="New Retrospective Session"
-      >
-        <CreateRetroFormComp
-          onSubmit={handleCreateRetro}
-          onCancel={() => setShowRetroModal(false)}
-        />
-      </Modal>
-
-      {/* Share link modal */}
-      <Modal
-        open={showLinkModal}
-        onClose={() => setShowLinkModal(false)}
-        title="Share this link"
-      >
-        <div className="link-modal">
-          <p className="link-modal__name">{newLinkLabel}</p>
-          <div className="link-modal__row">
-            <code className="link-modal__link">{newLink}</code>
-            <Button variant="primary" size="sm" onClick={() => handleCopy(newLink)}>Copy</Button>
+              {retroSessions.map((s) => (
+                <Card key={s.id} className="session-card">
+                  <div className="session-card__info">
+                    <span className="session-card__name">{s.sessionName}</span>
+                    <span className="session-card__meta">{formatDate(s.createdOn)}</span>
+                  </div>
+                  <Input
+                    readOnly
+                    value={s.sessionLink}
+                    className="session-card__link-input"
+                  />
+                  <div className="session-card__actions">
+                    <Button variant="ghost" size="sm" onClick={() => navigate(`/retro/${s.id}`)}>
+                      GO →
+                    </Button>
+                    <Button color="primary" size="sm" onClick={() => handleCopy(s.sessionLink)}>
+                      COPY
+                    </Button>
+                    <Button color="danger" variant="flat" size="sm" onClick={() => deleteRetroSession(s)}>
+                      DELETE
+                    </Button>
+                  </div>
+                </Card>
+              ))}
+            </div>
           </div>
-          <Button variant="secondary" onClick={() => setShowLinkModal(false)}>Close</Button>
-        </div>
-      </Modal>
+        )}
+      </div>
     </div>
-  )
-}
-
-// ─── Sub-components ───────────────────────────────────────────────────────────
-
-const EmptyState: React.FC<{ message: string }> = ({ message }) => (
-  <div className="empty-state">
-    <span>{message}</span>
-  </div>
-)
-
-const SessionCard: React.FC<{
-  name: string
-  date: number
-  tag?: string
-  onGo: () => void
-  onCopy: () => void
-  onDelete: () => void
-}> = ({ name, date, tag, onGo, onCopy, onDelete }) => (
-  <div className="session-card">
-    <div className="session-card__info">
-      <span className="session-card__name">{name}</span>
-      <span className="session-card__meta">
-        {tag && <span className="session-card__tag">{tag}</span>}
-        {formatDate(date)}
-      </span>
-    </div>
-    <div className="session-card__actions">
-      <Button variant="primary" size="sm" onClick={onGo}>GO →</Button>
-      <Button variant="ghost" size="sm" onClick={onCopy}>Copy Link</Button>
-      <Button variant="danger" size="sm" onClick={onDelete}>Delete</Button>
-    </div>
-  </div>
-)
-
-// ─── Forms ────────────────────────────────────────────────────────────────────
-
-const POINTING_TYPES: PointingType[] = ['fibonacci', 'semi-fibonacci', 'sequence', 'sequence-multiple']
-
-const CreatePokerForm: React.FC<{
-  onSubmit: (f: CreatePokerForm) => void
-  onCancel: () => void
-}> = ({ onSubmit, onCancel }) => {
-  const [form, setForm] = useState<CreatePokerForm>({
-    sessionName: '',
-    teamVelocity: 0,
-    pointingType: 'fibonacci',
-    totalCards: 8,
-    stories: '',
-  })
-  const [loading, setLoading] = useState(false)
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!form.sessionName.trim()) return
-    setLoading(true)
-    await onSubmit(form)
-    setLoading(false)
-  }
-
-  return (
-    <form onSubmit={handleSubmit} className="create-form">
-      <div className="form-field">
-        <label className="form-label">Session Name <span className="form-required">*</span></label>
-        <input
-          className="form-input"
-          maxLength={30}
-          required
-          value={form.sessionName}
-          onChange={(e) => setForm((f) => ({ ...f, sessionName: e.target.value }))}
-          placeholder="Sprint 42 Planning"
-        />
-        <span className="form-hint">{form.sessionName.length}/30</span>
-      </div>
-
-      <div className="form-row">
-        <div className="form-field">
-          <label className="form-label">Pointing Type</label>
-          <select
-            className="form-input"
-            value={form.pointingType}
-            onChange={(e) => setForm((f) => ({ ...f, pointingType: e.target.value as PointingType }))}
-          >
-            {POINTING_TYPES.map((t) => (
-              <option key={t} value={t}>{t}</option>
-            ))}
-          </select>
-        </div>
-        <div className="form-field">
-          <label className="form-label">Total Cards (2–12)</label>
-          <input
-            className="form-input"
-            type="number"
-            min={2}
-            max={12}
-            value={form.totalCards}
-            onChange={(e) => setForm((f) => ({ ...f, totalCards: Number(e.target.value) }))}
-          />
-        </div>
-      </div>
-
-      <div className="form-field">
-        <label className="form-label">Team Velocity (optional)</label>
-        <input
-          className="form-input"
-          type="number"
-          min={0}
-          value={form.teamVelocity || ''}
-          onChange={(e) => setForm((f) => ({ ...f, teamVelocity: Number(e.target.value) }))}
-          placeholder="0"
-        />
-      </div>
-
-      <div className="form-field">
-        <label className="form-label">Pre-add Stories (one per line)</label>
-        <textarea
-          className="form-input form-textarea"
-          value={form.stories}
-          onChange={(e) => setForm((f) => ({ ...f, stories: e.target.value }))}
-          placeholder="User can log in&#10;User can reset password&#10;..."
-          rows={4}
-        />
-      </div>
-
-      <div className="form-actions">
-        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" loading={loading} disabled={!form.sessionName.trim()}>
-          Create Session
-        </Button>
-      </div>
-    </form>
-  )
-}
-
-const CreateRetroFormComp: React.FC<{
-  onSubmit: (f: CreateRetroForm) => void
-  onCancel: () => void
-}> = ({ onSubmit, onCancel }) => {
-  const [sessionName, setSessionName] = useState('')
-  const [loading, setLoading] = useState(false)
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!sessionName.trim()) return
-    setLoading(true)
-    await onSubmit({ sessionName: sessionName.trim() })
-    setLoading(false)
-  }
-
-  return (
-    <form onSubmit={handleSubmit} className="create-form">
-      <div className="form-field">
-        <label className="form-label">Session Name <span className="form-required">*</span></label>
-        <input
-          className="form-input"
-          maxLength={250}
-          required
-          value={sessionName}
-          onChange={(e) => setSessionName(e.target.value)}
-          placeholder="Q2 Sprint 10 Retrospective"
-        />
-        <span className="form-hint">{sessionName.length}/250</span>
-      </div>
-      <div className="form-actions">
-        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" loading={loading} disabled={!sessionName.trim()}>
-          Create Retro
-        </Button>
-      </div>
-    </form>
   )
 }

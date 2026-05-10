@@ -5,12 +5,18 @@ export function generateId(): string {
   return nanoid(12)
 }
 
-export function formatDate(timestamp: number): string {
-  return format(new Date(timestamp), 'MMM d, yyyy')
+export function formatDate(timestamp: number | string | null | undefined): string {
+  if (timestamp == null) return ''
+  const d = new Date(timestamp)
+  if (isNaN(d.getTime())) return ''
+  return format(d, 'MMM d, yyyy')
 }
 
-export function formatDateTime(timestamp: number): string {
-  return format(new Date(timestamp), 'MMM d, yyyy h:mm a')
+export function formatDateTime(timestamp: number | string | null | undefined): string {
+  if (timestamp == null) return ''
+  const d = new Date(timestamp)
+  if (isNaN(d.getTime())) return ''
+  return format(d, 'MMM d, yyyy h:mm a')
 }
 
 export async function copyToClipboard(text: string): Promise<void> {

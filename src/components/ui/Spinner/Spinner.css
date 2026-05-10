@@ -1,7 +1,7 @@
 .spinner {
   border-radius: 50%;
   border-style: solid;
-  border-color: var(--border) var(--border) var(--accent) var(--border);
+  border-color: rgba(33,186,152,0.2) rgba(33,186,152,0.2) var(--primary) rgba(33,186,152,0.2);
   animation: spin 0.7s linear infinite;
 }
 .spinner--sm { width: 16px; height: 16px; border-width: 2px; }

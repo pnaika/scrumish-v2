@@ -1,21 +1,20 @@
-import React, { useState, useRef, useCallback } from 'react'
+import React, { useState, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
+import { Button, Card, Spinner } from '@heroui/react'
 import { useAuthStore } from '../../store/authStore'
 import { useRetroSession } from '../../hooks/useRetroSession'
-import { Button } from '../ui/Button'
-import { Spinner } from '../ui/Spinner'
 import { useToast } from '../ui/Toast'
 import { GoogleSignInButton } from '../Auth'
 import { copyToClipboard } from '../../lib/utils'
 import type { RetroColumn, RetroNote } from '../../types'
 import './RetroSession.css'
 
-const COLUMNS: { key: RetroColumn; label: string; emoji: string }[] = [
-  { key: 'aaa1whatWentWell', label: 'What Went Well', emoji: '🌟' },
-  { key: 'aaa2whatHaveYouLearned', label: 'What Have You Learned', emoji: '💡' },
-  { key: 'aaa3whatToImprove', label: 'What To Improve', emoji: '🔧' },
-  { key: 'zzz4actionItems', label: 'Action Items', emoji: '✅' },
+const COLUMNS: { key: RetroColumn; label: string }[] = [
+  { key: 'aaa1whatWentWell', label: 'What Went Well' },
+  { key: 'aaa2whatHaveYouLearned', label: 'What Have You Learned' },
+  { key: 'aaa3whatToImprove', label: 'What To Improve' },
+  { key: 'zzz4actionItems', label: 'Action Items' },
 ]
 
 const COLUMN_COLORS: Record<RetroColumn, string> = {
@@ -46,7 +45,7 @@ export const RetroSession: React.FC = () => {
   if (authLoading || loading) {
     return (
       <div className="retro-loading">
-        <Spinner size="lg" />
+        <Spinner size="lg" color="primary" />
       </div>
     )
   }
@@ -54,8 +53,8 @@ export const RetroSession: React.FC = () => {
   if (!session) {
     return (
       <div className="retro-loading">
-        <p style={{ color: 'var(--text-dim)' }}>Retro session not found.</p>
-        <Button variant="ghost" onClick={() => navigate('/')}>Go Home</Button>
+        <p style={{ color: 'var(--muted)' }}>Retro session not found.</p>
+        <Button variant="bordered" size="sm" onPress={() => navigate('/')}>Go Home</Button>
       </div>
     )
   }
@@ -64,7 +63,7 @@ export const RetroSession: React.FC = () => {
     return (
       <div className="retro-loading">
         <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
-          <p style={{ color: 'var(--text-dim)', margin: 0 }}>Sign in to participate in this retro.</p>
+          <p style={{ color: '#888', margin: 0 }}>Sign in to participate in this retro.</p>
           <GoogleSignInButton />
         </div>
       </div>
@@ -87,23 +86,26 @@ export const RetroSession: React.FC = () => {
   }
 
   return (
-    <div className="retro-session">
+    <div className="main-container-retro">
       <header className="retro-header">
-        <Button variant="ghost" size="sm" onClick={() => navigate('/dashboard')}>← Dashboard</Button>
+        <Button variant="bordered" size="sm" onPress={() => navigate('/dashboard')}>
+          ← Dashboard
+        </Button>
         <RetroNameEditor
           name={session.sharedItems?.retroName ?? 'Retrospective'}
           onSave={updateRetroName}
         />
-        <Button variant="ghost" size="sm" onClick={handleCopyLink}>Share Link</Button>
+        <Button variant="bordered" size="sm" onPress={handleCopyLink}>
+          Share Link
+        </Button>
       </header>
 
       <div className="retro-board">
         {COLUMNS.map((col) => (
-          <RetroColumn
+          <RetroColumnComponent
             key={col.key}
             colKey={col.key}
             label={col.label}
-            emoji={col.emoji}
             color={COLUMN_COLORS[col.key]}
             notes={session[col.key] ?? []}
             authorName={authorName}
@@ -163,7 +165,6 @@ const RetroNameEditor: React.FC<{ name: string; onSave: (name: string) => void }
 interface RetroColumnProps {
   colKey: RetroColumn
   label: string
-  emoji: string
   color: string
   notes: RetroNote[]
   authorName: string
@@ -178,10 +179,9 @@ interface RetroColumnProps {
   onDrop: () => void
 }
 
-const RetroColumn: React.FC<RetroColumnProps> = ({
+const RetroColumnComponent: React.FC<RetroColumnProps> = ({
   colKey,
   label,
-  emoji,
   color,
   notes,
   authorName,
@@ -197,7 +197,7 @@ const RetroColumn: React.FC<RetroColumnProps> = ({
 }) => {
   const [newText, setNewText] = useState('')
   const [adding, setAdding] = useState(false)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
 
   const handleAdd = () => {
     if (!newText.trim()) return
@@ -215,7 +215,7 @@ const RetroColumn: React.FC<RetroColumnProps> = ({
       onDrop={(e) => { e.preventDefault(); onDrop() }}
     >
       <div className="retro-col__header">
-        <span className="retro-col__emoji">{emoji}</span>
+        <span className="retro-col__dot" />
         <span className="retro-col__label">{label}</span>
         <span className="retro-col__count">{notes.length}</span>
       </div>
@@ -223,10 +223,9 @@ const RetroColumn: React.FC<RetroColumnProps> = ({
       <div className="retro-col__notes">
         <AnimatePresence>
           {notes.map((note) => (
-            <StickyNote
+            <StickyNoteCard
               key={note.id}
               note={note}
-              color={color}
               onUpdate={(text) => onUpdateNote(note.id, text)}
               onDelete={() => onDeleteNote(note.id)}
               onReact={(r) => onReact(note.id, r)}
@@ -236,28 +235,50 @@ const RetroColumn: React.FC<RetroColumnProps> = ({
         </AnimatePresence>
       </div>
 
+      {/* Add note input at bottom */}
       {adding ? (
         <div className="retro-add-form">
-          <textarea
-            ref={textareaRef}
-            className="retro-add-textarea"
-            value={newText}
-            onChange={(e) => setNewText(e.target.value)}
-            placeholder="Type your note…"
-            rows={3}
-            autoFocus
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleAdd()
-              if (e.key === 'Escape') { setAdding(false); setNewText('') }
-            }}
-          />
+          <div className="retro-add-row">
+            <input
+              ref={inputRef}
+              className="retro-add-input"
+              value={newText}
+              onChange={(e) => setNewText(e.target.value)}
+              placeholder="Type your note…"
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleAdd()
+                if (e.key === 'Escape') { setAdding(false); setNewText('') }
+              }}
+            />
+            <Button isIconOnly variant="ghost" size="sm" onPress={handleAdd} aria-label="Add note" className="retro-add-btn-icon">
+              ⏎
+            </Button>
+          </div>
           <div className="retro-add-actions">
-            <Button variant="primary" size="sm" onClick={handleAdd} disabled={!newText.trim()}>Add Note</Button>
-            <Button variant="ghost" size="sm" onClick={() => { setAdding(false); setNewText('') }}>Cancel</Button>
+            <Button
+              color="primary"
+              size="sm"
+              onPress={handleAdd}
+              isDisabled={!newText.trim()}
+            >
+              Add Note
+            </Button>
+            <Button
+              variant="bordered"
+              size="sm"
+              onPress={() => { setAdding(false); setNewText('') }}
+            >
+              Cancel
+            </Button>
           </div>
         </div>
       ) : (
-        <button className="retro-add-btn" onClick={() => setAdding(true)} style={{ borderColor: color }}>
+        <button
+          className="retro-add-btn-text"
+          onClick={() => setAdding(true)}
+          style={{ borderColor: color }}
+        >
           + Add note
         </button>
       )}
@@ -265,20 +286,18 @@ const RetroColumn: React.FC<RetroColumnProps> = ({
   )
 }
 
-// ─── Sticky Note ──────────────────────────────────────────────────────────────
+// ─── Sticky Note Card (retro-card) ────────────────────────────────────────────
 
-interface StickyNoteProps {
+interface StickyNoteCardProps {
   note: RetroNote
-  color: string
   onUpdate: (text: string) => void
   onDelete: () => void
   onReact: (r: 'upVote' | 'downVote' | 'confused') => void
   onDragStart: () => void
 }
 
-const StickyNote: React.FC<StickyNoteProps> = ({
+const StickyNoteCard: React.FC<StickyNoteCardProps> = ({
   note,
-  color,
   onUpdate,
   onDelete,
   onReact,
@@ -292,10 +311,14 @@ const StickyNote: React.FC<StickyNoteProps> = ({
     if (val.trim() && val !== note.notes) onUpdate(val.trim())
   }
 
+  const startEdit = () => {
+    setVal(note.notes)
+    setEditing(true)
+  }
+
   return (
     <motion.div
-      className="sticky-note"
-      style={{ '--note-color': color } as React.CSSProperties}
+      className="retro-card"
       initial={{ opacity: 0, scale: 0.95, y: 8 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.9 }}
@@ -304,77 +327,57 @@ const StickyNote: React.FC<StickyNoteProps> = ({
       onDragStart={onDragStart}
       layout
     >
-      <div className="sticky-note__drag-handle" title="Drag to move">⠿</div>
-
-      {editing ? (
-        <textarea
-          className="sticky-note__editor"
-          value={val}
-          onChange={(e) => setVal(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) commit()
-            if (e.key === 'Escape') { setVal(note.notes); setEditing(false) }
-          }}
-          autoFocus
-          rows={3}
-        />
-      ) : (
-        <p className="sticky-note__text" onDoubleClick={() => { setVal(note.notes); setEditing(true) }}>
-          {note.notes}
-        </p>
-      )}
-
-      {note.editedBy && (
-        <span className="sticky-note__author">{note.editedBy}</span>
-      )}
-
-      <div className="sticky-note__footer">
-        <div className="sticky-note__reactions">
-          <ReactionBtn
-            emoji="👍"
-            count={note.upVote?.totalVotes ?? 0}
-            onClick={() => onReact('upVote')}
+      <Card className="sticky-note-card">
+        {editing ? (
+          <textarea
+            className="note-editor-textarea"
+            value={val}
+            onChange={(e) => setVal(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) commit()
+              if (e.key === 'Escape') { setVal(note.notes); setEditing(false) }
+            }}
+            autoFocus
+            rows={3}
           />
-          <ReactionBtn
-            emoji="👎"
-            count={note.downVote?.totalVotes ?? 0}
-            onClick={() => onReact('downVote')}
-          />
-          <ReactionBtn
-            emoji="😕"
-            count={note.confused?.totalVotes ?? 0}
-            onClick={() => onReact('confused')}
-          />
-        </div>
-        <div className="sticky-note__actions">
-          <button
-            className="sticky-note__action-btn"
-            onClick={() => { setVal(note.notes); setEditing(true) }}
-            title="Edit"
+        ) : (
+          <>
+            <span className="notes">{note.notes}</span>
+            <button className="edit-icon" onClick={startEdit} aria-label="Edit note">✏️</button>
+          </>
+        )}
+
+        {note.editedBy && (
+          <span className="note-author">{note.editedBy}</span>
+        )}
+
+        <div className="icon-set">
+          <span onClick={() => onReact('upVote')}>
+            <span className="close-icon">{note.upVote?.totalVotes ?? 0}</span>
+            <span className="love-it">👍</span>
+          </span>
+          <span onClick={() => onReact('downVote')}>
+            <span className="close-icon">{note.downVote?.totalVotes ?? 0}</span>
+            <span className="hate-it">👎</span>
+          </span>
+          <span onClick={() => onReact('confused')}>
+            <span className="close-icon">{note.confused?.totalVotes ?? 0}</span>
+            😕
+          </span>
+          <Button
+            isIconOnly
+            size="sm"
+            color="danger"
+            variant="flat"
+            onPress={onDelete}
+            aria-label="Delete note"
+            className="sticky-note-delete"
           >
-            ✎
-          </button>
-          <button
-            className="sticky-note__action-btn sticky-note__action-btn--danger"
-            onClick={onDelete}
-            title="Delete"
-          >
-            ✕
-          </button>
+            🗑
+          </Button>
         </div>
-      </div>
+      </Card>
     </motion.div>
   )
 }
-
-const ReactionBtn: React.FC<{ emoji: string; count: number; onClick: () => void }> = ({
-  emoji,
-  count,
-  onClick,
-}) => (
-  <button className="reaction-btn" onClick={onClick}>
-    <span>{emoji}</span>
-    {count > 0 && <span className="reaction-btn__count">{count}</span>}
-  </button>
-)

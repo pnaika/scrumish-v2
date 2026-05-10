@@ -1,7 +1,6 @@
 import React, { useState } from 'react'
+import { Button, Spinner } from '@heroui/react'
 import { useAuthStore } from '../../store/authStore'
-import { Button } from '../ui/Button'
-import './Auth.css'
 
 export const GoogleSignInButton: React.FC = () => {
   const signIn = useAuthStore((s) => s.signIn)
@@ -17,8 +16,13 @@ export const GoogleSignInButton: React.FC = () => {
   }
 
   return (
-    <Button variant="secondary" size="lg" loading={loading} onClick={handleSignIn}>
-      <GoogleIcon />
+    <Button
+      variant="bordered"
+      size="lg"
+      isDisabled={loading}
+      onPress={handleSignIn}
+    >
+      {loading ? <Spinner size="sm" color="current" /> : <GoogleIcon />}
       Continue with Google
     </Button>
   )

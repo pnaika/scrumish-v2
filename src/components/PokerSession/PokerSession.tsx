@@ -1,13 +1,11 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ref as dbRef, onValue } from 'firebase/database'
 import { db } from '../../lib/firebase'
 import { motion, AnimatePresence } from 'framer-motion'
+import { Button, Spinner } from '@heroui/react'
 import { useAuthStore } from '../../store/authStore'
 import { usePokerSession, getParticipants } from '../../hooks/usePokerSession'
-import { PokerCard, SelectableCard } from '../ui/PokerCard'
-import { Button } from '../ui/Button'
-import { Spinner } from '../ui/Spinner'
 import { useToast } from '../ui/Toast'
 import { GoogleSignInButton } from '../Auth'
 import { getCardValues, calculateStats } from '../../lib/sequences'
@@ -37,17 +35,20 @@ export const PokerSession: React.FC = () => {
     setStoryDetails,
   } = usePokerSession(id, user)
 
-  // Timer state (local, synced via Firestore if desired)
+  // Timer state
   const [timerSeconds, setTimerSeconds] = useState(0)
   const [timerRunning, setTimerRunning] = useState(false)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  // Load session meta from RTDB (any uid's node) — we search all users
-  // For simplicity, meta might only be available to the session creator via RTDB
-  // Participants without an account in RTDB still see the Firestore doc
+  // Sidebar panel states
+  const [storiesPanelOpen, setStoriesPanelOpen] = useState(true)
+  const [notesPanelOpen, setNotesPanelOpen] = useState(false)
+  const [scoresPanelOpen, setScoresPanelOpen] = useState(true)
+  const [noteText, setNoteText] = useState('')
+
+  // Load session meta from RTDB
   useEffect(() => {
     if (!id) return
-    // Try to find meta from any user — we store it per-uid, so if user created it, load it
     if (!user) {
       setMetaLoading(false)
       return
@@ -84,7 +85,7 @@ export const PokerSession: React.FC = () => {
   if (authLoading || loading) {
     return (
       <div className="session-loading">
-        <Spinner size="lg" />
+        <Spinner size="lg" color="primary" />
       </div>
     )
   }
@@ -92,8 +93,10 @@ export const PokerSession: React.FC = () => {
   if (!session) {
     return (
       <div className="session-loading">
-        <p style={{ color: 'var(--text-dim)' }}>Session not found.</p>
-        <Button variant="ghost" onClick={() => navigate('/')}>Go Home</Button>
+        <p style={{ color: 'var(--muted)' }}>Session not found.</p>
+        <Button variant="bordered" size="sm" onPress={() => navigate('/')}>
+          Go Home
+        </Button>
       </div>
     )
   }
@@ -102,7 +105,7 @@ export const PokerSession: React.FC = () => {
     return (
       <div className="session-loading">
         <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
-          <p style={{ color: 'var(--text-dim)', margin: 0 }}>Sign in to participate in this session.</p>
+          <p style={{ color: '#888', margin: 0 }}>Sign in to participate in this session.</p>
           <GoogleSignInButton />
         </div>
       </div>
@@ -121,6 +124,29 @@ export const PokerSession: React.FC = () => {
   const stats = isRevealed
     ? calculateStats(participants.map((p) => p.score as string | number))
     : null
+
+  // Discussion: highest and lowest voter
+  const votedParticipants = participants.filter((p) => p.score !== null)
+  const numericVotes = votedParticipants
+    .map((p) => ({ ...p, num: Number(p.score) }))
+    .filter((p) => !isNaN(p.num))
+  const highestVoter = numericVotes.length > 0
+    ? numericVotes.reduce((a, b) => a.num >= b.num ? a : b)
+    : null
+  const lowestVoter = numericVotes.length > 0
+    ? numericVotes.reduce((a, b) => a.num <= b.num ? a : b)
+    : null
+  const allAgree = isRevealed && numericVotes.length > 1 &&
+    numericVotes.every((p) => p.num === numericVotes[0].num)
+
+  // My score color
+  const myScoreNum = Number(myScore)
+  let scoreColorClass = 'score-none'
+  if (myScore !== null && !isNaN(myScoreNum)) {
+    if (myScoreNum <= 5) scoreColorClass = 'score-low'
+    else if (myScoreNum < 13) scoreColorClass = 'score-medium'
+    else scoreColorClass = 'score-high'
+  }
 
   const handleReveal = () => {
     revealCards(user.displayName ?? user.email ?? 'Anonymous', user.uid)
@@ -157,161 +183,306 @@ export const PokerSession: React.FC = () => {
     toast('Link copied!', 'success')
   }
 
+  const stories = session.storyDetails ?? []
+
   return (
-    <div className="poker-session">
-      <PokerHeader
-        sessionName={meta?.sessionName ?? 'Planning Session'}
-        onBack={() => navigate('/dashboard')}
-        onCopyLink={handleCopyLink}
-        onExport={handleExportCsv}
-      />
-
-      <div className="poker-layout">
-        {/* Left: story list */}
-        <aside className="poker-sidebar">
-          <StoryList
-            stories={session.storyDetails ?? []}
-            currentStory={session.storyName}
-            onSelectStory={(s) => {
-              setStoryName(s.storyName)
-              resetScores()
-              resetTimer()
-            }}
-            onUpdateStory={updateStory}
-            onSetStories={setStoryDetails}
-          />
-        </aside>
-
-        {/* Center: main action area */}
-        <main className="poker-main">
-          {/* Story name */}
-          <StoryNameInput
-            value={session.storyName ?? ''}
-            onChange={setStoryName}
-          />
-
-          {/* Timer */}
-          <div className="poker-timer">
-            <span className="poker-timer__display">{formatTimer(timerSeconds)}</span>
+    <div className="chat-container">
+      {/* Top panel header */}
+      <div className="panel-header">
+        <StoryNameInput
+          value={session.storyName ?? ''}
+          onChange={setStoryName}
+        />
+        <div className="panel-header-actions">
+          {!isRevealed ? (
             <Button
-              variant="ghost"
+              color="primary"
               size="sm"
-              onClick={() => setTimerRunning((r) => !r)}
+              onPress={handleReveal}
+              isDisabled={participants.length === 0}
             >
-              {timerRunning ? '⏸ Pause' : '▶ Start'}
+              REVEAL
+              {allVoted && <span className="badge-ready">All voted</span>}
             </Button>
-            <Button variant="ghost" size="sm" onClick={resetTimer}>↺ Reset</Button>
+          ) : (
+            <Button variant="bordered" size="sm" onPress={hideCards}>
+              HIDE
+            </Button>
+          )}
+          <Button variant="bordered" size="sm" onPress={handleNextStory}>
+            NEXT STORY
+          </Button>
+          <Button isIconOnly variant="ghost" size="sm" onPress={handleExportCsv} aria-label="Export CSV">
+            📊
+          </Button>
+          <Button isIconOnly variant="ghost" size="sm" onPress={() => setTimerRunning((r) => !r)} aria-label="Timer">
+            ⏱
+          </Button>
+          <Button isIconOnly variant="ghost" size="sm" onPress={handleCopyLink} aria-label="Share link">
+            🔗
+          </Button>
+        </div>
+      </div>
+
+      {/* Stats row */}
+      <AnimatePresence>
+        {isRevealed && stats && (
+          <motion.div
+            className="stats-row"
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+          >
+            <div className="stat-chip">
+              <span className="stat-chip__label">Avg</span>
+              <span className="stat-chip__value">{stats.average ?? '—'}</span>
+            </div>
+            <div className="stat-chip">
+              <span className="stat-chip__label">Min</span>
+              <span className="stat-chip__value">{stats.min ?? '—'}</span>
+            </div>
+            <div className="stat-chip">
+              <span className="stat-chip__label">Max</span>
+              <span className="stat-chip__value">{stats.max ?? '—'}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Main container */}
+      <div className="main-container">
+        {/* Left: pointer-display */}
+        <div className="pointer-display">
+          {/* 1. My selection */}
+          <div className="pointer-my-selection">
+            <span style={{ fontSize: '0.72rem', color: '#888', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              My Selection
+            </span>
+            <div className={`my-score-card ${scoreColorClass}`}>
+              {myScore !== null ? String(myScore) : '?'}
+            </div>
+            {isRevealed && stats && (
+              <span className="my-score-avg-label">
+                Avg: {stats.average ?? '—'}
+              </span>
+            )}
           </div>
 
-          {/* Participant cards */}
-          <div className="participant-area">
-            <AnimatePresence>
-              {participants.map((p) => (
-                <motion.div
-                  key={p.uid}
-                  className="participant-slot"
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.9 }}
-                  transition={{ duration: 0.2 }}
-                >
-                  <PokerCard
-                    value={p.score !== null ? (p.score as string | number) : '?'}
-                    revealed={isRevealed && p.score !== null}
-                    score={p.score as string | number | null}
-                    size="md"
-                  />
-                  <div className="participant-info">
-                    {p.avatar && (
-                      <img src={p.avatar} alt={p.name} className="participant-avatar" />
-                    )}
-                    <span className="participant-name">{p.name}</span>
-                    {p.score !== null && !isRevealed && (
-                      <span className="participant-voted">✓</span>
-                    )}
-                  </div>
-                </motion.div>
-              ))}
-            </AnimatePresence>
+          {/* 2. Discussion panel */}
+          <div className="pointer-discussion">
+            <h4>Discussion</h4>
+            {allAgree && (
+              <p className="team-rocks">🎉 TEAM ROCKS!</p>
+            )}
+            {isRevealed && highestVoter && !allAgree && (
+              <div>
+                <p className="discussion-label">Highest</p>
+                <div className="discussion-vote-row">
+                  <div className="discussion-badge">{highestVoter.num}</div>
+                  <span className="discussion-name">{highestVoter.name}</span>
+                </div>
+              </div>
+            )}
+            {isRevealed && lowestVoter && !allAgree && lowestVoter.uid !== highestVoter?.uid && (
+              <div>
+                <p className="discussion-label">Lowest</p>
+                <div className="discussion-vote-row">
+                  <div className="discussion-badge">{lowestVoter.num}</div>
+                  <span className="discussion-name">{lowestVoter.name}</span>
+                </div>
+              </div>
+            )}
+            {!isRevealed && (
+              <p style={{ fontSize: '0.85rem', color: '#aaa' }}>
+                Cards will be revealed when the moderator clicks REVEAL.
+              </p>
+            )}
+          </div>
+
+          {/* 3. Team scores */}
+          <div className="pointer-team-scores">
+            <h4>Team Scores</h4>
             {participants.length === 0 && (
               <p className="participant-empty">Waiting for participants…</p>
             )}
+            <div className="team-scores-row">
+              <AnimatePresence>
+                {participants.map((p) => (
+                  <motion.div
+                    key={p.uid}
+                    className="flipper-wrapper"
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.8 }}
+                    transition={{ duration: 0.2 }}
+                  >
+                    <span className="flipper-name">{p.name.split(' ')[0]}</span>
+                    <div className="flipper">
+                      {isRevealed && p.score !== null
+                        ? String(p.score)
+                        : p.score !== null
+                        ? '✓'
+                        : '—'}
+                    </div>
+                    {p.avatar ? (
+                      <img src={p.avatar} alt={p.name} className="flipper-avatar" />
+                    ) : (
+                      <div className="flipper-initial">
+                        {p.name.charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </div>
           </div>
+        </div>
 
-          {/* Stats after reveal */}
-          <AnimatePresence>
-            {isRevealed && stats && (
-              <motion.div
-                className="stats-row"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-              >
-                <StatChip label="Avg" value={stats.average ?? '—'} />
-                <StatChip label="Min" value={stats.min ?? '—'} />
-                <StatChip label="Max" value={stats.max ?? '—'} />
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Actions */}
-          <div className="poker-actions">
-            {!isRevealed ? (
-              <Button
-                variant="primary"
-                onClick={handleReveal}
-                disabled={participants.length === 0}
-              >
-                Reveal Cards
-                {allVoted && <span className="badge-ready">All voted</span>}
-              </Button>
-            ) : (
-              <>
-                <Button variant="ghost" onClick={hideCards}>Re-hide</Button>
-                <Button variant="primary" onClick={handleNextStory}>Next Story →</Button>
-              </>
-            )}
-          </div>
-
-          {/* Card picker */}
-          {!isRevealed && (
-            <div className="card-picker">
-              <p className="card-picker__label">Your pick</p>
-              <div className="card-picker__row">
-                {cardValues.map((v) => (
-                  <SelectableCard
-                    key={String(v)}
-                    value={v}
-                    selected={myScore === v}
-                    onClick={() => handleSelectCard(v)}
-                  />
+        {/* Right: score-div sidebar */}
+        <div className="score-div">
+          {/* User Stories panel */}
+          <div className="sidebar-panel">
+            <div
+              className="sidebar-panel-header chocolate-header"
+              onClick={() => setStoriesPanelOpen((o) => !o)}
+            >
+              <span>USER STORIES ({stories.length})</span>
+              <span>{storiesPanelOpen ? '▲' : '▼'}</span>
+            </div>
+            {storiesPanelOpen && (
+              <div className="sidebar-panel-body">
+                {stories.length === 0 && (
+                  <p style={{ fontSize: '0.8rem', color: '#aaa', margin: 0 }}>
+                    No pre-loaded stories.
+                  </p>
+                )}
+                {stories.map((s) => (
+                  <div key={s.id} className="sidebar-story-item">
+                    <span
+                      className="sidebar-story-name"
+                      title={s.storyName}
+                      style={{
+                        cursor: 'pointer',
+                        color: s.storyName === session.storyName ? 'var(--accent)' : 'var(--foreground)',
+                        fontWeight: s.storyName === session.storyName ? 700 : 400,
+                      }}
+                      onClick={() => {
+                        setStoryName(s.storyName)
+                        resetScores()
+                        resetTimer()
+                      }}
+                    >
+                      {s.storyGroomed ? '✓ ' : ''}{s.storyName}
+                    </span>
+                    {s.note && (
+                      <span className="sidebar-story-score">{s.note}</span>
+                    )}
+                    <Button
+                      isIconOnly
+                      color="danger"
+                      variant="flat"
+                      size="sm"
+                      onPress={() => {
+                        const updated = stories.filter((st) => st.id !== s.id)
+                        setStoryDetails(updated)
+                      }}
+                      aria-label="Remove story"
+                    >
+                      ✕
+                    </Button>
+                  </div>
                 ))}
               </div>
+            )}
+          </div>
+
+          {/* Timer widget */}
+          <div className="timer-widget">
+            <div className="timer-display">{formatTimer(timerSeconds)}</div>
+            <div className="timer-controls">
+              <Button
+                variant="bordered"
+                size="sm"
+                onPress={() => setTimerRunning((r) => !r)}
+              >
+                {timerRunning ? '⏸ Pause' : '▶ Start'}
+              </Button>
+              <Button variant="bordered" size="sm" onPress={resetTimer}>
+                ↺ Reset
+              </Button>
             </div>
-          )}
-        </main>
+          </div>
+
+          {/* Notes panel */}
+          <div className="sidebar-panel">
+            <div
+              className="sidebar-panel-header cornflower-header"
+              onClick={() => setNotesPanelOpen((o) => !o)}
+            >
+              <span>NOTES</span>
+              <span>{notesPanelOpen ? '▲' : '▼'}</span>
+            </div>
+            {notesPanelOpen && (
+              <div className="sidebar-panel-body">
+                <textarea
+                  className="sidebar-note-textarea"
+                  value={noteText}
+                  onChange={(e) => setNoteText(e.target.value)}
+                  placeholder="Session notes…"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Score breakdown accordion */}
+          <div className="sidebar-panel">
+            <div
+              className="sidebar-panel-header cornflower-header"
+              onClick={() => setScoresPanelOpen((o) => !o)}
+            >
+              <span>SCORE BREAKDOWN</span>
+              <span>{scoresPanelOpen ? '▲' : '▼'}</span>
+            </div>
+            {scoresPanelOpen && (
+              <div className="sidebar-panel-body">
+                {participants.length === 0 && (
+                  <p style={{ fontSize: '0.8rem', color: '#aaa', margin: 0 }}>
+                    No participants yet.
+                  </p>
+                )}
+                {participants.map((p) => (
+                  <div key={p.uid} className="sidebar-story-item">
+                    <span className="sidebar-story-name">{p.name}</span>
+                    <span className="sidebar-story-score">
+                      {isRevealed && p.score !== null ? String(p.score) : (p.score !== null ? '✓' : '—')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
+
+      {/* Fixed bottom card picker */}
+      {!isRevealed && (
+        <div className="fib-section">
+          {cardValues.map((v) => (
+            <div
+              key={String(v)}
+              className={`fib-seq${myScore === v ? ' card-selected' : ''}`}
+              onClick={() => handleSelectCard(v)}
+            >
+              {v}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
 
-// ─── Sub-components ───────────────────────────────────────────────────────────
-
-const PokerHeader: React.FC<{
-  sessionName: string
-  onBack: () => void
-  onCopyLink: () => void
-  onExport: () => void
-}> = ({ sessionName, onBack, onCopyLink, onExport }) => (
-  <header className="poker-header">
-    <Button variant="ghost" size="sm" onClick={onBack}>← Dashboard</Button>
-    <h1 className="poker-header__name">{sessionName}</h1>
-    <div className="poker-header__actions">
-      <Button variant="ghost" size="sm" onClick={onCopyLink}>Share Link</Button>
-      <Button variant="ghost" size="sm" onClick={onExport}>Export CSV</Button>
-    </div>
-  </header>
-)
+// ─── Story name input ─────────────────────────────────────────────────────────
 
 const StoryNameInput: React.FC<{
   value: string
@@ -321,112 +492,12 @@ const StoryNameInput: React.FC<{
   useEffect(() => { setLocal(value) }, [value])
 
   return (
-    <div className="story-name-input">
-      <input
-        className="story-name-field"
-        value={local}
-        onChange={(e) => setLocal(e.target.value)}
-        onBlur={() => onChange(local)}
-        placeholder="Current story / ticket name…"
-      />
-    </div>
-  )
-}
-
-const StatChip: React.FC<{ label: string; value: string | number }> = ({ label, value }) => (
-  <div className="stat-chip">
-    <span className="stat-chip__label">{label}</span>
-    <span className="stat-chip__value">{value}</span>
-  </div>
-)
-
-const StoryList: React.FC<{
-  stories: StoryDetail[]
-  currentStory: string
-  onSelectStory: (s: StoryDetail) => void
-  onUpdateStory: (id: string, updates: Partial<StoryDetail>) => void
-  onSetStories: (stories: StoryDetail[]) => void
-}> = ({ stories, currentStory, onSelectStory, onUpdateStory }) => {
-  const [editingNote, setEditingNote] = useState<string | null>(null)
-  const [noteVal, setNoteVal] = useState('')
-
-  if (stories.length === 0) {
-    return (
-      <div className="story-list">
-        <p className="story-list__empty">No pre-loaded stories.</p>
-      </div>
-    )
-  }
-
-  return (
-    <div className="story-list">
-      <p className="story-list__title">Stories</p>
-      {stories.map((s) => (
-        <div
-          key={s.id}
-          className={`story-item ${s.storyName === currentStory ? 'story-item--active' : ''} ${s.storyGroomed ? 'story-item--groomed' : ''}`}
-        >
-          <div
-            className="story-item__name"
-            onClick={() => onSelectStory(s)}
-            title="Click to set as current story"
-          >
-            {s.storyGroomed && <span className="story-groomed-badge">✓</span>}
-            {s.storyName}
-          </div>
-          <div className="story-item__actions">
-            <button
-              className="story-action-btn"
-              title="Toggle groomed"
-              onClick={() => onUpdateStory(s.id, { storyGroomed: !s.storyGroomed })}
-            >
-              {s.storyGroomed ? '✓' : '○'}
-            </button>
-            <button
-              className="story-action-btn"
-              title="Add note"
-              onClick={() => {
-                setEditingNote(s.id)
-                setNoteVal(s.note ?? '')
-              }}
-            >
-              📝
-            </button>
-          </div>
-          {editingNote === s.id && (
-            <div className="story-note-editor">
-              <textarea
-                className="story-note-textarea"
-                value={noteVal}
-                onChange={(e) => setNoteVal(e.target.value)}
-                placeholder="Story note…"
-                rows={2}
-                autoFocus
-              />
-              <div className="story-note-actions">
-                <button
-                  className="story-action-btn"
-                  onClick={() => {
-                    onUpdateStory(s.id, { note: noteVal })
-                    setEditingNote(null)
-                  }}
-                >
-                  Save
-                </button>
-                <button
-                  className="story-action-btn"
-                  onClick={() => setEditingNote(null)}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-          {s.note && editingNote !== s.id && (
-            <p className="story-note-preview">{s.note}</p>
-          )}
-        </div>
-      ))}
-    </div>
+    <input
+      className="story-name-field"
+      value={local}
+      onChange={(e) => setLocal(e.target.value)}
+      onBlur={() => onChange(local)}
+      placeholder="Current story / ticket name…"
+    />
   )
 }

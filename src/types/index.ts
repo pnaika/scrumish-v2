@@ -56,7 +56,7 @@ export interface SessionMeta {
   teamVelocity: number
   totalCards: number
   createdBy: string
-  createdOn: number
+  createdOn: number | string | null
   sessionLink: string
 }
 
@@ -110,7 +110,7 @@ export interface RetroMeta {
   id: string
   sessionName: string
   createdBy: string
-  createdOn: number
+  createdOn: number | string | null
   sessionLink: string
 }
 
